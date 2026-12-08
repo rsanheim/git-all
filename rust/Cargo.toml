@@ -5,11 +5,21 @@ members = ["xtask"]
 # deps (clap_mangen) never touch normal builds or the shipped binary.
 default-members = ["."]
 
+[workspace.lints.clippy]
+dbg_macro = "warn"
+match_same_arms = "warn"
+ref_option = "warn"
+unchecked_time_subtraction = "warn"
+uninlined_format_args = "warn"
+
 [package]
 name = "git-all"
 version = "0.7.7"
 edition = "2024"
 description = "parallel git across many repositories"
+
+[lints]
+workspace = true
 
 [dependencies]
 clap = { version = "4.6.10", features = ["derive"] }

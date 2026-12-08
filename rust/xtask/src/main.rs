@@ -1,7 +1,7 @@
 //! Dev automation for git-all. Run via `cargo xtask <task>`.
 //!
 //! Tasks:
-//!   mangen [OUT_DIR]   render the git-all(1) man page (default: target/man)
+//! `mangen [OUT_DIR]` renders the git-all(1) man page in `target/man` by default.
 
 use std::path::PathBuf;
 

@@ -100,7 +100,7 @@ pub fn cli_command() -> clap::Command {
     Cli::command()
 }
 
-fn command_label(command: &Option<Commands>) -> &str {
+fn command_label(command: Option<&Commands>) -> &str {
     match command {
         Some(Commands::Pull { .. }) => "pull",
         Some(Commands::Fetch { .. }) => "fetch",
@@ -114,9 +114,9 @@ fn command_label(command: &Option<Commands>) -> &str {
 /// Default worker count when -n is not specified.
 /// Network-bound commands benefit from higher concurrency; local-only commands
 /// see I/O contention with too many concurrent git processes.
-fn default_workers(command: &Option<Commands>) -> usize {
+fn default_workers(command: Option<&Commands>) -> usize {
     match command {
-        Some(Commands::Fetch { .. }) | Some(Commands::Pull { .. }) => 16,
+        Some(Commands::Fetch { .. } | Commands::Pull { .. }) => 16,
         _ => 8,
     }
 }
@@ -128,7 +128,7 @@ fn passthrough_to_git() -> ! {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let err = Command::new("git").args(&args).exec();
     // exec() only returns on error
-    eprintln!("git-all: failed to exec git: {}", err);
+    eprintln!("git-all: failed to exec git: {err}");
     std::process::exit(1);
 }
 
@@ -169,9 +169,10 @@ pub fn run() -> Result<()> {
     let scan_started_at = Instant::now();
     let repos = find_git_repos_in(&cwd, cli.scan_depth)
         .with_context(|| format!("failed to scan repositories in {}", cwd.display()))?;
-    let workers = cli.workers.unwrap_or_else(|| default_workers(&cli.command));
+    let command = cli.command.as_ref();
+    let workers = cli.workers.unwrap_or_else(|| default_workers(command));
     trace.emit_scan(
-        command_label(&cli.command),
+        command_label(command),
         &cwd,
         repos.len(),
         workers,

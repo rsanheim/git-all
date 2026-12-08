@@ -35,11 +35,10 @@ impl OutputFormatter for StatusFormatter {
             }
 
             match index_status {
-                'M' => modified += 1,
+                'M' | 'U' => modified += 1,
                 'A' => added += 1,
                 'D' => deleted += 1,
                 'R' => renamed += 1,
-                'U' => modified += 1,
                 _ => {}
             }
 
@@ -60,19 +59,19 @@ impl OutputFormatter for StatusFormatter {
         let mut parts = Vec::new();
 
         if modified > 0 {
-            parts.push(format!("{} modified", modified));
+            parts.push(format!("{modified} modified"));
         }
         if added > 0 {
-            parts.push(format!("{} added", added));
+            parts.push(format!("{added} added"));
         }
         if deleted > 0 {
-            parts.push(format!("{} deleted", deleted));
+            parts.push(format!("{deleted} deleted"));
         }
         if renamed > 0 {
-            parts.push(format!("{} renamed", renamed));
+            parts.push(format!("{renamed} renamed"));
         }
         if untracked > 0 {
-            parts.push(format!("{} untracked", untracked));
+            parts.push(format!("{untracked} untracked"));
         }
 
         parts.join(", ")

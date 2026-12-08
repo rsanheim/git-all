@@ -7,7 +7,7 @@ pub fn run(args: &[String]) {
     match args.first().map(|s| s.as_str()) {
         None | Some("help") => print_help(),
         Some(unknown) => {
-            eprintln!("Unknown meta subcommand: {}", unknown);
+            eprintln!("Unknown meta subcommand: {unknown}");
             eprintln!("Available: help");
             std::process::exit(1);
         }

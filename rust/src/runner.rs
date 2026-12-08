@@ -233,7 +233,7 @@ impl GitCommand {
         let mut parts = vec!["git".to_string()];
         for arg in self.build_args(opts) {
             if arg.contains(' ') {
-                parts.push(format!("\"{}\"", arg));
+                parts.push(format!("\"{arg}\""));
             } else {
                 parts.push(arg);
             }
@@ -249,7 +249,7 @@ pub trait OutputFormatter: Sync {
     fn format_result(&self, result: &io::Result<Output>) -> String {
         match result {
             Ok(output) => self.format(output),
-            Err(e) => format!("ERROR: {}", e),
+            Err(e) => format!("ERROR: {e}"),
         }
     }
 }

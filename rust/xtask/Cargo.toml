@@ -4,6 +4,9 @@ version = "0.0.0"
 edition = "2021"
 publish = false
 
+[lints]
+workspace = true
+
 # Dev-only automation (man page generation). Built solely via
 # `cargo xtask` / `cargo run -p xtask`; never part of normal builds or the
 # shipped git-all binary, so clap_mangen adds no runtime or build-time cost.
