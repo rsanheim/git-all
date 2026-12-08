@@ -16,7 +16,7 @@ impl OutputFormatter for PassthroughFormatter {
                 .lines()
                 .find(|l| !l.trim().is_empty())
                 .unwrap_or("unknown error");
-            return format!("ERROR: {}", error_line);
+            return format!("ERROR: {error_line}");
         }
 
         stdout

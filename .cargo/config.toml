@@ -1,3 +1,6 @@
+[build]
+warnings = "deny"
+
 [alias]
 # `cargo xtask mangen [OUT_DIR]` -> render the man page (run from rust/)
 xtask = "run --package xtask --"
