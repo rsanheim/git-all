@@ -9,5 +9,5 @@ publish = false
 # shipped git-all binary, so clap_mangen adds no runtime or build-time cost.
 [dependencies]
 git-all = { path = ".." }
-clap_mangen = "0.2"
-anyhow = "1.0"
+clap_mangen = "0.3.4"
+anyhow = "1.0.105"
