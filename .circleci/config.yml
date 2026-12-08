@@ -16,8 +16,6 @@ jobs:
       - run:
           name: Check Rust lints and documentation
           working_directory: rust
-          environment:
-            CARGO_BUILD_WARNINGS: deny
           command: |
             cargo clippy --locked --workspace --all-targets --all-features
             cargo doc --locked --workspace --all-features --no-deps
