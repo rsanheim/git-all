@@ -94,8 +94,10 @@ fn last_flag_wins_when_both_specified() {
     make_repo(temp.path(), "a");
 
     // --ssh-multiplexing then --no-ssh-multiplexing: last (no-) wins → override present
-    let (ok, stdout, stderr) =
-        run_dry_run(temp.path(), &["--ssh-multiplexing", "--no-ssh-multiplexing", "fetch"]);
+    let (ok, stdout, stderr) = run_dry_run(
+        temp.path(),
+        &["--ssh-multiplexing", "--no-ssh-multiplexing", "fetch"],
+    );
     assert!(ok, "stderr: {stderr}");
     assert!(
         stdout.contains(OVERRIDE_SUBSTRING),
@@ -103,8 +105,10 @@ fn last_flag_wins_when_both_specified() {
     );
 
     // --no-ssh-multiplexing then --ssh-multiplexing: last (positive) wins → override absent
-    let (ok, stdout, stderr) =
-        run_dry_run(temp.path(), &["--no-ssh-multiplexing", "--ssh-multiplexing", "fetch"]);
+    let (ok, stdout, stderr) = run_dry_run(
+        temp.path(),
+        &["--no-ssh-multiplexing", "--ssh-multiplexing", "fetch"],
+    );
     assert!(ok, "stderr: {stderr}");
     assert!(
         !stdout.contains("ControlMaster=no"),
