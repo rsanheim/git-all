@@ -1,5 +1,6 @@
 use anyhow::{Context, Result};
 use clap::{CommandFactory, Parser, Subcommand};
+use std::path::PathBuf;
 use std::process::Command;
 use std::time::Instant;
 
@@ -178,10 +179,6 @@ pub fn run() -> Result<()> {
         workers,
         scan_started_at.elapsed().as_millis(),
     )?;
-    if repos.is_empty() {
-        println!("No git repositories found in current directory");
-        return Ok(());
-    }
 
     let url_scheme = if cli.ssh {
         Some(UrlScheme::Ssh)
@@ -200,18 +197,36 @@ pub fn run() -> Result<()> {
         trace,
     );
 
-    if cli.dry_run {
+    let result = run_commands(&mut ctx, &repos, cli.command);
+    let flush = ctx
+        .trace_mut()
+        .flush()
+        .context("failed to flush trace output");
+    result.and(flush)
+}
+
+fn run_commands(
+    ctx: &mut ExecutionContext,
+    repos: &[PathBuf],
+    command: Option<Commands>,
+) -> Result<()> {
+    if repos.is_empty() {
+        println!("No git repositories found in current directory");
+        return Ok(());
+    }
+
+    if ctx.is_dry_run() {
         println!(
             "[git-all v{}] Running in **dry-run mode**, no git commands will be executed. Planned git commands below.",
             env!("CARGO_PKG_VERSION")
         );
     }
 
-    let summary = match cli.command {
-        Some(Commands::Pull { args }) => pull::run(&mut ctx, &repos, &args),
-        Some(Commands::Fetch { args }) => fetch::run(&mut ctx, &repos, &args),
-        Some(Commands::Status { args }) => status::run(&mut ctx, &repos, &args),
-        Some(Commands::External(args)) => passthrough::run(&mut ctx, &repos, &args),
+    let summary = match command {
+        Some(Commands::Pull { args }) => pull::run(ctx, repos, &args),
+        Some(Commands::Fetch { args }) => fetch::run(ctx, repos, &args),
+        Some(Commands::Status { args }) => status::run(ctx, repos, &args),
+        Some(Commands::External(args)) => passthrough::run(ctx, repos, &args),
         Some(Commands::Meta { .. }) => unreachable!(), // handled above
         None => {
             // No command given - show help
