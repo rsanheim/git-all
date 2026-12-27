@@ -38,17 +38,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+      - uses: jdx/mise-action@v5
         with:
-          toolchain: 1.100.1
-          targets: ${{ matrix.target }}
+          install_args: rust
+
+      - name: Install Rust target
+        run: mise exec rust -- rustup target add ${{ matrix.target }}
 
       - name: Build release binary
-        run: cargo build --release --manifest-path rust/Cargo.toml --target ${{ matrix.target }}
+        run: mise exec rust -- cargo build --locked --release --manifest-path rust/Cargo.toml --target ${{ matrix.target }}
 
       - name: Generate man page
-        run: cargo run --quiet -p xtask --manifest-path rust/Cargo.toml -- mangen rust/target/${{ matrix.target }}/release
+        run: mise exec rust -- cargo run --locked --quiet -p xtask --manifest-path rust/Cargo.toml -- mangen rust/target/${{ matrix.target }}/release
 
       - name: Create tarball
         run: |

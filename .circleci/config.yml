@@ -3,16 +3,26 @@ version: 2.1
 jobs:
   test-rust:
     docker:
-      - image: cimg/rust:1.100.1
+      - image: cimg/base:stable
     resource_class: medium
     steps:
       - checkout
       - run:
-          name: Debug - Rust environment
+          name: Install Rust and cargo-deny with mise
           command: |
-            uname -m
+            curl -fsSL https://mise.run | sh
+            ~/.local/bin/mise install github:EmbarkStudios/cargo-deny rust
+            ~/.local/bin/mise env -s bash github:EmbarkStudios/cargo-deny rust >> "$BASH_ENV"
+      - run:
+          name: Check Rust environment
+          command: |
+            rustup component add clippy
             rustc -Vv
             cargo -V
+      - run:
+          name: Check RustSec advisories
+          working_directory: rust
+          command: cargo deny --locked --workspace check advisories
       - run:
           name: Check Rust lints and documentation
           working_directory: rust
@@ -21,7 +31,7 @@ jobs:
             cargo doc --locked --workspace --all-features --no-deps
       - run:
           name: Run Rust tests
-          command: cargo test
+          command: cargo test --locked --workspace
           working_directory: rust
 
 workflows:
