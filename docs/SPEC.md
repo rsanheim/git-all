@@ -1,76 +1,101 @@
 # git-all Specification
 
-Version: 0.2.4
+Version: 0.2.5
 Status: Draft
 
 ## Abstract
 
-This document specifies the behavior of `git-all`, a command-line interface for running parallel git operations across multiple repositories. Implementations in any language MUST conform to this specification to be considered compliant.
+`git-all` handles `meta` itself. For other commands, the working directory determines the mode.
+
+* **Single-Repo mode** applies inside a Git repository. Git receives the original arguments
+  and inherits the caller's standard input, output, and error streams unchanged.
+* **Multi-Repo mode** applies outside a Git repository. `git-all` runs Git in parallel across
+  repositories below the working directory and reports one result line per repository.
 
 *Note: This project was renamed from `fit` to `git-all` in v0.2.0.*
 
 ## Conformance
 
-The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "SHOULD NOT", "RECOMMENDED", "MAY", and "OPTIONAL" in this document are to be interpreted as described in [RFC 2119](https://www.rfc-editor.org/rfc/rfc2119).
-
-A conforming implementation:
-
-1. MUST implement all MUST/REQUIRED behaviors
-2. SHOULD implement all SHOULD/RECOMMENDED behaviors
-3. MAY implement OPTIONAL behaviors
-4. MUST NOT exhibit behaviors marked MUST NOT
+The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "SHOULD NOT",
+"RECOMMENDED", "NOT RECOMMENDED", "MAY", and "OPTIONAL" in this document are to be interpreted
+as described in BCP 14 ([RFC 2119](https://www.rfc-editor.org/rfc/rfc2119) and
+[RFC 8174](https://www.rfc-editor.org/rfc/rfc8174)) when, and only when, they appear in all
+capitals, as shown here.
 
 ## 1. Operating Modes
 
-### 1.0 git-all Meta Mode
+### 1.0 Command and Mode Selection
 
-Before anything else, the implementation MUST check for an initial subcommand of 'meta' - ie `git-all meta` or `git-all meta <subcommand>`.  If found, the implementation MUST pass all args and options to `git-all` itself and NOT passthrough to git.
+`git-all` MUST apply the first matching rule in this list.
 
-`git-all meta` (with no subcommand) and `git-all meta help` MUST print the help message for `git-all` itself, including the version of git-all and the version of the underlying git implementation.
+1. If the command name is `meta`, `git-all` MUST handle the request itself in any working
+   directory. Both `git-all meta` and `git-all meta help` MUST display help for `git-all`,
+   including the versions of `git-all` and Git.
+2. If Git recognizes the current directory as part of a repository, `git-all` MUST use
+   Single-Repo mode (Section 1.1).
+3. Otherwise, `git-all` MUST use Multi-Repo mode (Section 1.2).
 
-If `git-all meta` is not found, the implementation MUST continue with the next operating mode.
+The command name is the initial subcommand following any global options and their values
+(Appendix A). A later argument named `meta`, as in `git-all log -- meta`, is an argument
+to the selected command.
 
-### 1.1 Passthrough Mode
+### 1.1 Single-Repo Mode
 
-1. Next, the implementation MUST check if the current working directory is inside a git repository.
+Repository detection MUST agree with `git rev-parse --git-dir` in the caller's environment,
+including subdirectories, linked worktrees, bare repositories, and an explicit `GIT_DIR`.
 
-2. The check MUST be performed using `git rev-parse --git-dir` or equivalent logic that correctly handles worktrees, bare repositories, and the `GIT_DIR` environment variable.
+`git-all` MUST replace itself with Git in the current working directory, preserving the
+original arguments, their order, and their boundaries. Options such as `--dry-run` and
+`--workers` MUST reach Git unchanged. `git-all` MUST NOT apply its own option semantics,
+search for other repositories, or add per-repository options.
 
-3. If inside a git repository, the implementation MUST exec git with all original command-line arguments unchanged.
+Git MUST inherit the caller's standard input, standard output, and standard error unchanged.
+Git's exit status and signal behavior MUST be the same as for a direct invocation of Git.
+Section 7.1.2 specifies the output requirements.
 
-4. In passthrough mode, git-all-specific flags (`--dry-run`, `--workers`, etc.) MUST be passed through to git verbatim. The implementation MUST NOT parse or interpret these flags.
+### 1.2 Multi-Repo Mode
 
-5. The implementation MUST NOT check for sub-repositories when in passthrough mode.
+`git-all` MUST discover repositories under the current directory (Section 2). Finding only
+one repository MUST NOT change the mode.
 
-6. The exec MUST replace the git-all process with git such that exit codes and signals are preserved transparently.
+For each repository where it attempts a command, `git-all` MUST write exactly one result line
+to standard output. This applies to terminals, pipes, and files. Progress indicators and failure
+summaries do not count as result lines.
 
-### 1.2 Multi-Repository Mode
+The command name determines the result format.
 
-1. If not inside a git repository, the implementation MUST operate in multi-repository mode.
+| Command name | Result |
+| --- | --- |
+| `status`, `pull`, `fetch` | A command-specific summary (Sections 4 and 7.1.1) |
+| Any other Git command, including a user-defined alias | The first non-empty line or a fallback (Sections 5 and 7.1.3) |
 
-2. In this mode, the implementation discovers git repositories under the current directory and executes commands across all of them in parallel.
+Sections 2 through 6 apply only in Multi-Repo mode. A dry run displays the planned
+commands instead of executing them (Section 6.1).
 
 ## 2. Repository Discovery
 
 ### 2.1 Discovery Algorithm
 
-1. The implementation MUST discover git repositories starting from the current working directory.
+The **discovery root** is the current working directory. A directory's **depth** is the
+number of directory levels below that root. Immediate children are at depth 1.
 
-2. A directory MUST be considered a git repository if and only if it contains a `.git` subdirectory or file.
+A **nested repository** is a repository within another repository's working tree.
+An ordinary parent directory, such as a directory used to group projects, increases
+depth without making a repository nested.
 
-3. The default search depth MUST be 1 (immediate subdirectories only).
+1. `git-all` MUST search below the discovery root up to and including the depth specified
+   by `--scan-depth` (Section 6.4).
 
-4. When `--scan-depth N` is specified, the implementation MUST search up to N levels deep.
+2. For discovery, `git-all` MUST recognize a directory as a repository if and only if it
+   contains a `.git` directory or file.
 
-5. When `--scan-depth all` is specified, the implementation MUST search recursively without limit, stopping at `.git` boundaries.
+3. Discovery MUST stop at each repository it finds. `git-all` MUST NOT search inside that
+   repository or include nested repositories, even with `--scan-depth all`.
 
-6. The implementation MUST NOT accept `--depth` as a discovery option. `--scan-depth` is the only option that controls discovery depth.
+4. Discovery MUST skip symbolic links without following them.
 
-7. The implementation MUST NOT descend into discovered repositories (no nested repository discovery).
-
-8. The implementation MUST NOT follow symlinks during discovery; any symlink encountered MUST be skipped, regardless of what it resolves to. This prevents the same repository from being discovered twice when it is reachable both directly and through a symlink.
-
-9. Repository order in output SHOULD be deterministic. Alphabetical sorting by directory name is RECOMMENDED.
+5. Discovery order MUST be deterministic (Section 3.2). Alphabetical order by repository
+   path relative to the discovery root is RECOMMENDED.
 
 ### 2.2 Empty Results
 
@@ -78,17 +103,40 @@ If `git-all meta` is not found, the implementation MUST continue with the next o
 
 2. The message SHOULD be: "No git repositories found in current directory"
 
+### 2.3 Discovery Depth and Repository Boundaries (Non-normative)
+
+Suppose the discovery root contains the following directories. Each `.git` marks a
+repository.
+
+```text
+workspace/
+├── app/
+│   ├── .git/
+│   └── library/
+│       └── .git/
+└── team/
+    └── api/
+        └── .git/
+```
+
+| Invocation from `workspace/` | Repositories discovered |
+| --- | --- |
+| `git-all status` | `app` |
+| `git-all --scan-depth 2 status` | `app`, `team/api` |
+| `git-all --scan-depth all status` | `app`, `team/api` |
+
+Both `team/api` and `app/library` are at depth 2. Discovery can search `team` because it
+is an ordinary directory. Discovery stops at `app`, so it never reaches `app/library`.
+
 ## 3. Command Execution
 
 ### 3.1 Git Invocation
 
-1. All git commands MUST be executed using `git -C <repo-path>` for directory switching.
-
-2. The implementation MUST set `GIT_TERMINAL_PROMPT=0` in the subprocess environment to prevent interactive prompts.
-
-3. The implementation MUST capture both stdout and stderr from git subprocesses.
-
-4. The implementation MUST handle stdout and stderr pipes to prevent buffer deadlock. When capturing output, pipes MUST be drained concurrently with process execution. This can be achieved through non-blocking I/O, dedicated reader threads, or stdlib facilities that handle this internally (e.g., Rust's `wait_with_output()`).
+1. Each repository command MUST run with `git -C <repo-path>`.
+2. Git MUST receive `GIT_TERMINAL_PROMPT=0` to prevent interactive terminal prompts.
+3. `git-all` MUST capture both standard output and standard error from each invocation.
+   A command MUST NOT block indefinitely because either stream fills a pipe, even when
+   only one line of its output will be displayed.
 
 ### 3.2 Parallelism
 
@@ -96,32 +144,29 @@ If `git-all meta` is not found, the implementation MUST continue with the next o
 
 2. The default maximum concurrent processes SHOULD be 8.
 
-3. When `--workers 0` or `--max-connections 0` is specified, the implementation MUST spawn all processes immediately with no limit.
+3. With `--workers 0` or `-n 0`, `git-all` MUST start all repository commands immediately
+   without a concurrency limit (Section 6.3).
 
 4. Output MUST be printed in a deterministic order (repository discovery order), regardless of process completion order.
 
 ### 3.3 Error Handling
 
-1. If any repository command fails, the implementation MUST continue processing remaining repositories.
+1. If Git exits with a nonzero status or cannot be started in one repository, `git-all`
+   MUST report a failure for that repository and continue processing the others.
 
-2. For optimized commands, error output for a repository MAY be prefixed with an indicator such as "ERROR:" or a failure symbol, and MUST preserve the underlying stderr line after the prefix. Passthrough commands MUST NOT alter git output (see Section 7.1.2).
+2. If Git cannot start, the result MUST identify the execution error. For nonzero exits,
+   see Section 7.1.1 for summarized commands and Section 7.1.3 for other Git commands.
 
-3. The implementation SHOULD print a summary of failures at the end when any repositories failed.
+3. If any repositories failed, `git-all` SHOULD report the number of failures on standard
+   error after the per-repository results.
 
-## 4. Optimized Commands
+## 4. Summarized Commands
 
 ### 4.1 General Requirements
 
-1. The following commands MUST have human-readable, optimized, single-line output:
-   * `status`
-   * `pull`
-   * `fetch`
-
-2. Each repository's output MUST fit on a single line.
-
-3. The output format MUST use three pipe-delimited columns: `<repo> | <branch> | <message>`. See Section 7.1 for full formatting rules.
-
-4. Column widths SHOULD be computed from the actual values and consistent across all rows. See Section 7.1 for width and truncation rules.
+For `status`, `pull`, and `fetch`, `git-all` MUST report a human-readable summary of the
+operation in each repository. The summary MUST follow the command-specific rules below
+and the column format in Section 7.1.1.
 
 ### 4.2 status Command
 
@@ -139,19 +184,35 @@ If `git-all meta` is not found, the implementation MUST continue with the next o
 
 ### 4.4 fetch Command
 
-1. Successful fetches with no new data MAY output an empty status or indicate up-to-date state.
+If a fetch succeeds with no new data, the message column MAY be empty or indicate that
+the repository is up to date.
 
-## 5. Passthrough Commands
+## 5. Other Git Commands
 
 ### 5.1 Behavior
 
-1. Any command not recognized as an optimized command MUST be passed through to git verbatim.
+For any Git command outside Section 4, `git-all` MUST forward the command name and all
+following arguments to Git unchanged in each repository. Git resolves aliases in the
+context of that repository. The result MUST follow Section 7.1.3 even when an alias
+expands to a command listed in Section 4.
 
-2. All arguments after the command name MUST be forwarded to git without modification.
+### 5.2 Examples (Non-normative)
 
-3. Passthrough commands MUST still execute in parallel across repositories.
+A command such as `git-all branch --show-current` produces a useful single line per
+repository. A user can also define a Git alias that selects the information to display.
 
-4. Output from passthrough commands SHOULD be displayed without single-line condensation.
+```ini
+[alias]
+    summary = log -1 --format='%h %s'
+```
+
+Running `git-all summary` in the parent directory of two repositories might produce
+the following output.
+
+```text
+[api     ] a13bc42 Fix authentication timeout
+[web     ] 9e712df Update navigation
+```
 
 ## 6. Global Options
 
@@ -161,30 +222,13 @@ If `git-all meta` is not found, the implementation MUST continue with the next o
 
 2. The implementation MUST print the exact command that would be executed for each repository.
 
-3. The dry-run output MUST be generated from the same code path that builds actual commands.
+3. Dry-run output SHOULD include a header indicating dry-run mode and the git-all version.
 
-4. Dry-run output SHOULD include a header indicating dry-run mode and the git-all version.
+#### 6.1.1 Dry-Run Fidelity
 
-#### 6.1.1 Dry-Run Implementation Constraint
-
-The dry-run output MUST be constructed as close to actual execution as possible. Implementations MUST NOT construct dry-run strings separately from execution logic.
-
-Conformant pattern (pseudocode):
-```
-cmd = build_git_command(repo, args)
-if dry_run:
-    print(cmd.to_string())
-else:
-    cmd.execute()
-```
-
-Non-conformant pattern:
-```
-if dry_run:
-    print("would run git " + args)  // Separate construction - WRONG
-else:
-    build_and_execute(repo, args)
-```
+The displayed command MUST be derived from the same fully resolved Git invocation used
+for execution. It MUST include the repository path, configuration overrides, and user
+arguments in their original order.
 
 ### 6.2 --ssh / --https
 
@@ -204,13 +248,14 @@ else:
 
 ### 6.4 --scan-depth
 
-**Status: Not yet implemented**
+1. `--scan-depth N` MUST accept a positive integer `N` as the maximum discovery depth.
+   The default MUST be 1.
 
-1. This option MUST accept a positive integer or the string "all".
+2. `--scan-depth all` MUST remove the depth limit. All other discovery rules in
+   Section 2.1 still apply.
 
-2. The default value MUST be 1.
-
-3. Implementations MUST NOT accept `--depth` as an alias for this option.
+3. Only `--scan-depth` controls discovery depth. `git-all` MUST NOT interpret Git's
+   `--depth` option as a discovery option.
 
 ### 6.5 --ssh-multiplexing / --no-ssh-multiplexing
 
@@ -218,13 +263,15 @@ else:
 
 2. When SSH multiplexing is disabled (the default, or when `--no-ssh-multiplexing` is specified), the implementation MUST disable SSH connection multiplexing for every git subprocess it spawns. This MUST be achieved by passing `-c core.sshCommand="ssh -o ControlMaster=no -o ControlPath=none"` to git, or by setting the `GIT_SSH_COMMAND` environment variable to an equivalent value in the subprocess environment.
 
-3. The override MUST be applied to all git invocations (optimized and passthrough alike), regardless of whether the underlying remote uses SSH or HTTPS. The implementation MUST NOT inspect repository remotes to decide whether to apply the override.
+3. The override MUST apply to every repository command, regardless of the output format
+   or whether the remote uses SSH or HTTPS. The implementation MUST NOT inspect repository
+   remotes to decide whether to apply the override.
 
 4. When `--ssh-multiplexing` is specified, the implementation MUST NOT inject any SSH-related git config or environment variable, so that the user's `~/.ssh/config` and ambient `GIT_SSH_COMMAND` continue to apply unchanged.
 
 5. If both `--ssh-multiplexing` and `--no-ssh-multiplexing` are specified on the same invocation, the last occurrence MUST win.
 
-6. The override, when applied, MUST appear in dry-run output (Section 6.1) as part of the printed command, since dry-run output is built from the same code path as actual execution.
+6. The override, when applied, MUST appear in the displayed dry-run command (Section 6.1).
 
 7. Both `ControlMaster=no` and `ControlPath=none` MUST be set together. Setting `ControlMaster=no` alone is insufficient because a `ControlPath` configured in the user's `ssh_config` would still cause the client to attempt to reuse an existing master socket.
 
@@ -239,11 +286,17 @@ Disabling multiplexing forces each subprocess to open its own connection, which 
 
 ## 7. Output Format
 
-### 7.1 Output Line Format
+### 7.1 Output by Mode
 
-#### 7.1.1 Optimized Commands (status, pull, fetch)
+In Multi-Repo mode, each result line MUST identify its repository. At the default depth
+of 1, the directory name suffices. For greater depths or `--scan-depth all`, the identifier
+MUST be the path relative to the discovery root.
 
-Optimized commands MUST use a three-column pipe-delimited format:
+A **non-empty line** contains at least one non-whitespace character.
+
+#### 7.1.1 Multi-Repo Mode: Summarized Commands
+
+The summaries defined in Section 4 MUST use a three-column pipe-delimited format:
 
 ```
 <repo>                 | <branch>         | <message>
@@ -263,19 +316,54 @@ Column rules:
 1. Each column MUST be left-aligned and padded to a consistent width across all rows.
 2. Column widths SHOULD be computed from the actual values in the current run, not a fixed size.
 3. Repo and branch columns SHOULD have a maximum width cap to prevent overly wide output. Values exceeding the cap SHOULD be truncated with a trailing ellipsis (e.g. `...`).
-4. When scan depth is greater than 1, the repo column MUST display paths relative to the current directory rather than just the leaf directory name.
-5. When scan depth is the default (1), implementations MAY display paths instead of just the leaf name.
-6. Detached HEAD state MUST be displayed as `HEAD (detached)` in the branch column.
+4. The repo column MUST contain the repository identifier defined in Section 7.1.
+5. Detached HEAD state MUST be displayed as `HEAD (detached)` in the branch column.
 
-#### 7.1.2 Passthrough Commands
+If Git exits with a nonzero status, the message column MUST contain the first non-empty
+line of standard error verbatim, or `unknown error` if there is none. `git-all` MAY prefix
+the message with an error indicator such as `ERROR:`.
 
-Passthrough commands MUST NOT be condensed to a single line. Implementations SHOULD display git's stdout/stderr output verbatim, preserving newlines.
+#### 7.1.2 Single-Repo Mode
 
-If a repository label is added, it MUST be on its own line before the command output and MUST NOT alter the git output itself.
+`git-all` MUST NOT capture, redirect, merge, or modify Git's standard output or standard
+error. It MUST NOT add repository labels, progress indicators, summaries, or line breaks.
+These requirements apply to every Git command, including `status`, `pull`, and `fetch`.
+
+#### 7.1.3 Multi-Repo Mode: Other Git Commands
+
+Each result line MUST contain the repository identifier and the message selected below.
+On success, `git-all` MUST trim leading and trailing whitespace from the selected line.
+
+| Git result | Output available | Required message |
+| --- | --- | --- |
+| Success | At least one non-empty stdout line | First non-empty stdout line |
+| Success | Only stderr has a non-empty line | First non-empty stderr line |
+| Success | Neither stream has a non-empty line | `ok` |
+| Nonzero exit | At least one non-empty stderr line | `ERROR:` followed by a space and the first non-empty stderr line |
+| Nonzero exit | No non-empty stderr line | `ERROR: unknown error` |
+
+`git-all` MUST NOT display additional lines from either stream for that repository.
+
+#### 7.1.4 The Same Command in Both Modes (Non-normative)
+
+Suppose `api` tracks `README.md` and `app.rb`, and `web` tracks `README.md` and `index.html`.
+Inside `api`, `git-all ls-files` produces Git's complete output.
+
+```text
+README.md
+app.rb
+```
+
+In the parent directory, the same command produces one result per repository.
+
+```text
+[api     ] README.md
+[web     ] README.md
+```
 
 ### 7.2 Status Output Format
 
-Status output for each repository MUST be a single line using human-readable word format.
+In Multi-Repo mode, each `status` result MUST use human-readable word format.
 
 #### 7.2.1 Rules
 
@@ -329,16 +417,10 @@ Implementations SHOULD use this table as a conformance test suite.
 | `## main...origin/main [ahead 1]`\n` M file.txt` | `main` | `1 modified, 1 ahead` | Modified and ahead |
 | `## feat...origin/feat [ahead 2, behind 1]`\n` M a.txt`\n`?? b.txt` | `feat` | `1 modified, 1 untracked, 2 ahead, 1 behind` | Mixed changes + diverged |
 
-#### 7.2.4 Error Handling
-
-For optimized command output, the message column MUST contain the first non-empty line of stderr. Implementations MAY prefix this line with "ERROR:" or a failure symbol; when prefixed, the stderr line MUST be preserved verbatim after the prefix.
-
-| Condition | Expected output |
-|---|---|
-| Git command fails (non-zero exit) | First non-empty line of stderr (optionally prefixed) |
-| Git command fails with empty stderr | `unknown error` (optionally prefixed) |
-
 ## 8. Exit Codes
+
+In Single-Repo mode, Git determines the exit status (Section 1.1). The following
+rules apply to Multi-Repo mode.
 
 1. Exit code 0 MUST indicate the git-all command itself succeeded.
 
@@ -347,6 +429,9 @@ For optimized command output, the message column MUST contain the first non-empt
 3. Exit code 9 SHOULD be used for git-all-level failures (invalid arguments, etc.).
 
 ## Appendix A: Grammar
+
+This grammar describes the `meta` command and Multi-Repo invocations. In
+Single-Repo mode, Git accepts or rejects the original arguments (Section 1.1).
 
 ```
 git-all [OPTIONS] <COMMAND> [ARGS...]
@@ -366,15 +451,23 @@ COMMAND:
     meta | status | pull | fetch | <git-command>
 
 ARGS:
-    Passed through to git
+    Interpreted by git-all for meta, otherwise supplied to Git
 ```
 
 ## Appendix B: References
 
 * [RFC 2119 - Key words for use in RFCs to Indicate Requirement Levels](https://www.rfc-editor.org/rfc/rfc2119)
+* [RFC 8174 - Ambiguity of Uppercase vs Lowercase in RFC 2119 Key Words](https://www.rfc-editor.org/rfc/rfc8174)
 * [Git Documentation](https://git-scm.com/docs)
 
 ## Appendix C: Changelog
+
+### v0.2.5 (2026-12-27)
+
+* Clarified that only Single-Repo mode preserves full Git output.
+* Replaced the v0.2.2 multiline output rule. Multi-Repo mode requires one result line per
+  repository for all Git commands, including aliases.
+* Clarified that discovery stops at repository boundaries at every scan depth.
 
 ### v0.2.4 (2026-08-12)
 
