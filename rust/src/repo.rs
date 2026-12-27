@@ -45,16 +45,7 @@ pub fn is_inside_git_repo() -> bool {
     let Ok(start) = std::env::current_dir() else {
         return false;
     };
-    let mut cur: &Path = start.as_path();
-    loop {
-        if cur.join(".git").exists() {
-            return true;
-        }
-        match cur.parent() {
-            Some(parent) => cur = parent,
-            None => return false,
-        }
-    }
+    start.ancestors().any(|dir| dir.join(".git").exists())
 }
 
 /// Find all git repositories under the given root, honoring scan depth.
@@ -71,34 +62,21 @@ fn scan_dir(
     max_depth: Option<usize>,
     repos: &mut Vec<PathBuf>,
 ) -> io::Result<()> {
-    for entry in fs::read_dir(dir)? {
-        let Ok(entry) = entry else {
-            continue;
-        };
-        let path = entry.path();
-
-        let Ok(file_type) = entry.file_type() else {
-            continue;
-        };
-        if file_type.is_symlink() {
+    for entry in fs::read_dir(dir)?.flatten() {
+        if !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
             continue;
         }
 
-        if file_type.is_dir() {
-            let git_dir = path.join(".git");
-            if git_dir.exists() {
-                repos.push(path);
-                continue;
-            }
+        let path = entry.path();
+        if path.join(".git").exists() {
+            repos.push(path);
+            continue;
+        }
 
-            let next_depth = depth + 1;
-            let should_descend = max_depth.is_none_or(|max| next_depth < max);
-            if should_descend {
-                // A subdirectory that's unreadable (permissions, or removed
-                // mid-scan) shouldn't abort discovery for the rest of the
-                // workspace; skip that subtree and keep going.
-                let _ = scan_dir(&path, next_depth, max_depth, repos);
-            }
+        let next_depth = depth + 1;
+        if max_depth.is_none_or(|max| next_depth < max) {
+            // Skip unreadable or removed subtrees without losing sibling repositories.
+            let _ = scan_dir(&path, next_depth, max_depth, repos);
         }
     }
 
@@ -174,38 +152,26 @@ mod tests {
         create_repo(root.join("boundary"), true);
         create_repo(root.join("boundary/child"), true);
 
-        let mut depth1 = find_git_repos_in(root, ScanDepth::Depth(1)).unwrap();
-        let mut expected_depth1 = vec![
-            root.join("boundary"),
-            root.join("repo1"),
-            root.join("repo2"),
-        ];
-        depth1.sort();
-        expected_depth1.sort();
-        assert_eq!(depth1, expected_depth1);
-
-        let mut depth2 = find_git_repos_in(root, ScanDepth::Depth(2)).unwrap();
-        let mut expected_depth2 = vec![
-            root.join("boundary"),
-            root.join("repo1"),
-            root.join("repo2"),
-            root.join("nested/repo3"),
-        ];
-        depth2.sort();
-        expected_depth2.sort();
-        assert_eq!(depth2, expected_depth2);
-
-        let mut depth_all = find_git_repos_in(root, ScanDepth::All).unwrap();
-        let mut expected_depth_all = vec![
-            root.join("boundary"),
-            root.join("repo1"),
-            root.join("repo2"),
-            root.join("nested/repo3"),
-            root.join("nested/deeper/repo4"),
-        ];
-        depth_all.sort();
-        expected_depth_all.sort();
-        assert_eq!(depth_all, expected_depth_all);
+        let scan = |depth| find_git_repos_in(root, depth).unwrap();
+        assert_eq!(
+            scan(ScanDepth::Depth(1)),
+            ["boundary", "repo1", "repo2"].map(|name| root.join(name))
+        );
+        assert_eq!(
+            scan(ScanDepth::Depth(2)),
+            ["boundary", "nested/repo3", "repo1", "repo2"].map(|name| root.join(name))
+        );
+        assert_eq!(
+            scan(ScanDepth::All),
+            [
+                "boundary",
+                "nested/deeper/repo4",
+                "nested/repo3",
+                "repo1",
+                "repo2"
+            ]
+            .map(|name| root.join(name))
+        );
     }
 
     #[test]
