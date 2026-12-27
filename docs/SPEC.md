@@ -5,10 +5,12 @@ Status: Draft
 
 ## Abstract
 
-`git-all` runs Git in one repository or across a set of repositories. Inside a repository,
-Git controls the command and its output. Outside a repository, `git-all` runs the command
-in parallel and reports one result line per repository. This specification defines how the
-working directory and command name determine which behavior applies.
+`git-all` runs Git in one repository (Single-Repo) or across a set of repositories (Multi-Repo).
+In Single-Repo mode, `git-all` passes the original command-line arguments to Git unchanged.
+Git inherits the caller's standard input, standard output, and standard error directly.
+In Multi-Repo mode, `git-all` runs the command in parallel and reports one result line per
+repository. This specification defines how the working directory and command name determine
+which behavior applies.
 
 *Note: This project was renamed from `fit` to `git-all` in v0.2.0.*
 
