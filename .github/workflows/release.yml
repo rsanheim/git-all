@@ -25,9 +25,6 @@ jobs:
           - target: aarch64-apple-darwin
             os: macos-latest
             artifact_name: git-all-darwin-arm64
-          - target: x86_64-apple-darwin
-            os: macos-15-intel
-            artifact_name: git-all-darwin-x86_64
           - target: aarch64-unknown-linux-musl
             os: ubuntu-24.04-arm
             artifact_name: git-all-linux-arm64
@@ -76,7 +73,6 @@ jobs:
       - name: Rename artifacts with version
         run: |
           mv git-all-darwin-arm64/git-all-darwin-arm64.tar.gz git-all-${{ steps.version.outputs.version }}-darwin-arm64.tar.gz
-          mv git-all-darwin-x86_64/git-all-darwin-x86_64.tar.gz git-all-${{ steps.version.outputs.version }}-darwin-x86_64.tar.gz
           mv git-all-linux-arm64/git-all-linux-arm64.tar.gz git-all-${{ steps.version.outputs.version }}-linux-arm64.tar.gz
           mv git-all-linux-x86_64/git-all-linux-x86_64.tar.gz git-all-${{ steps.version.outputs.version }}-linux-x86_64.tar.gz
 
@@ -85,7 +81,6 @@ jobs:
         with:
           files: |
             git-all-${{ steps.version.outputs.version }}-darwin-arm64.tar.gz
-            git-all-${{ steps.version.outputs.version }}-darwin-x86_64.tar.gz
             git-all-${{ steps.version.outputs.version }}-linux-arm64.tar.gz
             git-all-${{ steps.version.outputs.version }}-linux-x86_64.tar.gz
           generate_release_notes: true

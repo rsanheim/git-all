@@ -57,7 +57,6 @@ main() {
 
     # Download and compute SHA256
     local DARWIN_ARM64_URL="https://github.com/rsanheim/git-all/releases/download/v${VERSION}/git-all-${VERSION}-darwin-arm64.tar.gz"
-    local DARWIN_X86_64_URL="https://github.com/rsanheim/git-all/releases/download/v${VERSION}/git-all-${VERSION}-darwin-x86_64.tar.gz"
     local LINUX_ARM64_URL="https://github.com/rsanheim/git-all/releases/download/v${VERSION}/git-all-${VERSION}-linux-arm64.tar.gz"
     local LINUX_X86_64_URL="https://github.com/rsanheim/git-all/releases/download/v${VERSION}/git-all-${VERSION}-linux-x86_64.tar.gz"
 
@@ -74,9 +73,6 @@ main() {
     local DARWIN_ARM64_SHA
     DARWIN_ARM64_SHA=$(fetch_sha "darwin arm64" "$DARWIN_ARM64_URL")
 
-    local DARWIN_X86_64_SHA
-    DARWIN_X86_64_SHA=$(fetch_sha "darwin x86_64" "$DARWIN_X86_64_URL")
-
     local LINUX_ARM64_SHA
     LINUX_ARM64_SHA=$(fetch_sha "linux arm64" "$LINUX_ARM64_URL")
 
@@ -87,7 +83,6 @@ main() {
 
 SHA256 hashes:
   darwin arm64:   ${DARWIN_ARM64_SHA}
-  darwin x86_64:  ${DARWIN_X86_64_SHA}
   linux arm64:    ${LINUX_ARM64_SHA}
   linux x86_64:   ${LINUX_X86_64_SHA}
 
@@ -110,9 +105,13 @@ EOF
         awk \
             -v version="$VERSION" \
             -v darwin_arm64="$DARWIN_ARM64_SHA" \
-            -v darwin_x86="$DARWIN_X86_64_SHA" \
             -v linux_arm64="$LINUX_ARM64_SHA" \
             -v linux_x86="$LINUX_X86_64_SHA" '
+            # Drop the legacy Intel Mac block while retaining Intel Linux.
+            /^  on_macos do/ { macos = 1 }
+            /^  end/ { macos = 0 }
+            macos && /^    on_intel do/ { skip = 1 }
+            skip { if (/^    end/) skip = 0; next }
             /^[[:space:]]*version "/ { next }
             /^[[:space:]]*url "/ {
                 sub(/\/download\/[^\/]+\//, "/download/v" version "/")
@@ -120,12 +119,10 @@ EOF
                 sub(/git-all-.*-linux-/, "git-all-" version "-linux-")
             }
             /darwin-arm64/ { platform = "darwin_arm64" }
-            /darwin-x86_64/ { platform = "darwin_x86" }
             /linux-arm64/ { platform = "linux_arm64" }
             /linux-x86_64/ { platform = "linux_x86" }
             /sha256 "/ {
                 if (platform == "darwin_arm64") sub(/sha256 "[^"]*"/, "sha256 \"" darwin_arm64 "\"")
-                if (platform == "darwin_x86") sub(/sha256 "[^"]*"/, "sha256 \"" darwin_x86 "\"")
                 if (platform == "linux_arm64") sub(/sha256 "[^"]*"/, "sha256 \"" linux_arm64 "\"")
                 if (platform == "linux_x86") sub(/sha256 "[^"]*"/, "sha256 \"" linux_x86 "\"")
                 platform = ""

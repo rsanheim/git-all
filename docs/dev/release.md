@@ -8,7 +8,7 @@ script/release 0.7.8
 ```
 
 The script commits the version bump and pushes a tag. GitHub Actions builds
-binaries for macOS and Linux (ARM64 and x86_64), publishes the release, then
+binaries for Apple Silicon Macs and Linux (ARM64 and x86_64), publishes the release, then
 updates `rsanheim/homebrew-tap`. Each archive includes the binary and man page.
 
 Check the Release workflow and the tap's CI, then verify the installed version:
