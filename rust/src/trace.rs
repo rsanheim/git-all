@@ -77,6 +77,13 @@ impl TraceSink {
         !matches!(self, Self::Disabled)
     }
 
+    pub fn flush(&mut self) -> io::Result<()> {
+        match self {
+            Self::File(writer) => writer.flush(),
+            Self::Disabled | Self::Stderr => Ok(()),
+        }
+    }
+
     pub fn emit_scan(
         &mut self,
         command: &str,
