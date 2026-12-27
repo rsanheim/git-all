@@ -126,8 +126,7 @@ fn default_workers(command: Option<&Commands>) -> usize {
 /// This is used when git-all is invoked from inside a git repository.
 #[cfg(unix)]
 fn passthrough_to_git() -> ! {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let err = Command::new("git").args(&args).exec();
+    let err = Command::new("git").args(std::env::args_os().skip(1)).exec();
     // exec() only returns on error
     eprintln!("git-all: failed to exec git: {err}");
     std::process::exit(1);
@@ -135,24 +134,18 @@ fn passthrough_to_git() -> ! {
 
 #[cfg(not(unix))]
 fn passthrough_to_git() -> ! {
-    let args: Vec<String> = std::env::args().skip(1).collect();
     let status = Command::new("git")
-        .args(&args)
+        .args(std::env::args_os().skip(1))
         .status()
         .expect("failed to execute git");
     std::process::exit(status.code().unwrap_or(1));
 }
 
 pub fn run() -> Result<()> {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-
-    // Detect meta mode using the real clap grammar (the single source of
-    // truth for the CLI) rather than just args.first(), so that global
-    // flags preceding `meta` (e.g. `--dry-run meta help`) are still
-    // recognized. This must take priority over the inside-repo passthrough
-    // check below, regardless of flag ordering.
-    let argv0 = std::iter::once("git-all".to_string());
-    if let Ok(cli) = Cli::try_parse_from(argv0.chain(args.iter().cloned()))
+    // Recognize meta even after global flags. Defer clap errors (including
+    // help and version) until we know git won't handle the original arguments.
+    let parsed = Cli::try_parse();
+    if let Ok(cli) = &parsed
         && let Some(Commands::Meta { args }) = &cli.command
     {
         meta::run(args);
@@ -164,7 +157,7 @@ pub fn run() -> Result<()> {
     }
 
     let mut trace = TraceSink::from_env().context("failed to open trace output")?;
-    let cli = Cli::parse();
+    let cli = parsed.unwrap_or_else(|err| err.exit());
 
     let cwd = std::env::current_dir()?;
     let scan_started_at = Instant::now();
