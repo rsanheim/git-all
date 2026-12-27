@@ -144,7 +144,8 @@ is an ordinary directory. Discovery stops at `app`, so it never reaches `app/lib
 
 2. The default maximum concurrent processes SHOULD be 8.
 
-3. When `--workers 0` or `--max-connections 0` is specified, the implementation MUST spawn all processes immediately with no limit.
+3. With `--workers 0` or `-n 0`, `git-all` MUST start all repository commands immediately
+   without a concurrency limit (Section 6.3).
 
 4. Output MUST be printed in a deterministic order (repository discovery order), regardless of process completion order.
 
