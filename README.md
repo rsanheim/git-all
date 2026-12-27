@@ -34,7 +34,7 @@ git-all --help
 ```
 
 **Requirements:**
-* macOS only for now (Apple Silicon or Intel) - cross-platform builds coming
+* Prebuilt binaries for macOS (Apple Silicon) and Linux (ARM64 and x86_64)
 * Git 2.25+ recommended (uses `git -C` for directory switching)
 
 ## Usage
