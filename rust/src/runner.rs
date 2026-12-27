@@ -4,7 +4,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::mpsc;
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::printer::{PlainPrinter, Printer, RepoRow, RowState, TtyTablePrinter};
@@ -342,7 +342,7 @@ where
     let max_workers = ctx.max_connections();
 
     let semaphore = if max_workers > 0 && max_workers < repos.len() {
-        Some(Arc::new(Semaphore::new(max_workers)))
+        Some(Semaphore::new(max_workers))
     } else {
         None
     };
@@ -353,12 +353,12 @@ where
 
     let build_git_cmd = &build_command;
     std::thread::scope(|s| -> io::Result<()> {
-        for (idx, _) in repos.iter().enumerate() {
+        for (idx, repo) in repos.iter().enumerate() {
             let tx = tx.clone();
-            let sem = semaphore.clone();
+            let sem = semaphore.as_ref();
 
             s.spawn(move || {
-                if let Some(ref sem) = sem {
+                if let Some(sem) = sem {
                     sem.acquire();
                 }
                 if is_tty {
@@ -366,7 +366,7 @@ where
                 }
 
                 let start_ms = run_started_at.elapsed().as_millis();
-                let cmd = build_git_cmd(&repos[idx]);
+                let cmd = build_git_cmd(repo);
                 let spawn_result = cmd.spawn(opts);
                 let spawn_ms = run_started_at.elapsed().as_millis();
                 let result = match spawn_result {
@@ -388,7 +388,7 @@ where
                     }
                 });
 
-                if let Some(ref sem) = sem {
+                if let Some(sem) = sem {
                     sem.release();
                 }
 
