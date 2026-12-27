@@ -73,23 +73,25 @@ commands instead of executing them (Section 6.1).
 
 ### 2.1 Discovery Algorithm
 
-1. The implementation MUST discover git repositories starting from the current working directory.
+The **discovery root** is the current working directory. A directory's **depth** is the
+number of directory levels below that root. Immediate children are at depth 1.
 
-2. A directory MUST be considered a git repository if and only if it contains a `.git` subdirectory or file.
+A **nested repository** is a repository within another repository's working tree.
+An ordinary parent directory, such as a directory used to group projects, increases
+depth without making a repository nested.
 
-3. The default search depth MUST be 1 (immediate subdirectories only).
+1. `git-all` MUST search below the discovery root up to and including the depth specified
+   by `--scan-depth` (Section 6.4).
 
-4. When `--scan-depth N` is specified, the implementation MUST search up to N levels deep.
+2. For discovery, `git-all` MUST recognize a directory as a repository if and only if it
+   contains a `.git` directory or file.
 
-5. When `--scan-depth all` is specified, the implementation MUST search recursively without limit, stopping at `.git` boundaries.
+3. Discovery MUST stop at each repository it finds. `git-all` MUST NOT search inside that
+   repository or include nested repositories, even with `--scan-depth all`.
 
-6. The implementation MUST NOT accept `--depth` as a discovery option. `--scan-depth` is the only option that controls discovery depth.
+4. Discovery MUST skip symbolic links without following them.
 
-7. The implementation MUST NOT descend into discovered repositories (no nested repository discovery).
-
-8. The implementation MUST NOT follow symlinks during discovery; any symlink encountered MUST be skipped, regardless of what it resolves to. This prevents the same repository from being discovered twice when it is reachable both directly and through a symlink.
-
-9. Discovery order MUST be deterministic (Section 3.2). Alphabetical order by repository
+5. Discovery order MUST be deterministic (Section 3.2). Alphabetical order by repository
    path relative to the discovery root is RECOMMENDED.
 
 ### 2.2 Empty Results
@@ -97,6 +99,31 @@ commands instead of executing them (Section 6.1).
 1. If no repositories are discovered, the implementation MUST print a message to stdout and exit with status 9.
 
 2. The message SHOULD be: "No git repositories found in current directory"
+
+### 2.3 Discovery Depth and Repository Boundaries (Non-normative)
+
+Suppose the discovery root contains the following directories. Each `.git` marks a
+repository.
+
+```text
+workspace/
+├── app/
+│   ├── .git/
+│   └── library/
+│       └── .git/
+└── team/
+    └── api/
+        └── .git/
+```
+
+| Invocation from `workspace/` | Repositories discovered |
+| --- | --- |
+| `git-all status` | `app` |
+| `git-all --scan-depth 2 status` | `app`, `team/api` |
+| `git-all --scan-depth all status` | `app`, `team/api` |
+
+Both `team/api` and `app/library` are at depth 2. Discovery can search `team` because it
+is an ordinary directory. Discovery stops at `app`, so it never reaches `app/library`.
 
 ## 3. Command Execution
 
@@ -217,11 +244,14 @@ arguments in their original order.
 
 ### 6.4 --scan-depth
 
-1. This option MUST accept a positive integer or the string "all".
+1. `--scan-depth N` MUST accept a positive integer `N` as the maximum discovery depth.
+   The default MUST be 1.
 
-2. The default value MUST be 1.
+2. `--scan-depth all` MUST remove the depth limit. All other discovery rules in
+   Section 2.1 still apply.
 
-3. Implementations MUST NOT accept `--depth` as an alias for this option.
+3. Only `--scan-depth` controls discovery depth. `git-all` MUST NOT interpret Git's
+   `--depth` option as a discovery option.
 
 ### 6.5 --ssh-multiplexing / --no-ssh-multiplexing
 
@@ -254,6 +284,12 @@ Disabling multiplexing forces each subprocess to open its own connection, which 
 
 ### 7.1 Output by Mode
 
+In multi-repository mode, each result line MUST identify its repository. At depth 1,
+the directory name alone is sufficient. For a scan with `--scan-depth N` where `N` is
+greater than 1, or with `--scan-depth all`, the identifier MUST be the repository path
+relative to the discovery root. This rule applies to both command-specific summaries
+and first-line results.
+
 #### 7.1.1 Multi-Repository Mode: Summarized Commands
 
 The summaries defined in Section 4 MUST use a three-column pipe-delimited format:
@@ -276,9 +312,8 @@ Column rules:
 1. Each column MUST be left-aligned and padded to a consistent width across all rows.
 2. Column widths SHOULD be computed from the actual values in the current run, not a fixed size.
 3. Repo and branch columns SHOULD have a maximum width cap to prevent overly wide output. Values exceeding the cap SHOULD be truncated with a trailing ellipsis (e.g. `...`).
-4. When scan depth is greater than 1, the repo column MUST display paths relative to the current directory rather than just the leaf directory name.
-5. When scan depth is the default (1), implementations MAY display paths instead of just the leaf name.
-6. Detached HEAD state MUST be displayed as `HEAD (detached)` in the branch column.
+4. The repo column MUST contain the repository identifier defined in Section 7.1.
+5. Detached HEAD state MUST be displayed as `HEAD (detached)` in the branch column.
 
 #### 7.1.2 Single-Repository Mode
 
@@ -288,9 +323,8 @@ These requirements apply to every Git command, including `status`, `pull`, and `
 
 #### 7.1.3 Multi-Repository Mode: Other Git Commands
 
-Each result line MUST identify the repository and contain the message selected below.
-For nested repositories, the identifier MUST use the path relative to the discovery
-root, as in Section 7.1.1.
+Each result line MUST contain the repository identifier (Section 7.1) and the message
+selected below.
 
 The following table defines the message. A non-empty line contains at least one
 non-whitespace character. For successful commands, `git-all` MUST remove leading and
@@ -438,6 +472,7 @@ ARGS:
 ### v0.2.5 (2026-12-27)
 
 * Distinguished single-repository execution from multi-repository reporting.
+* Clarified that increasing discovery depth never permits crossing a repository boundary.
 * Defined command-specific summaries and first-line results, including Git aliases,
   empty output, and failure messages.
 * Added examples comparing the same Git command in both modes.
