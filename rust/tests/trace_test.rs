@@ -147,3 +147,35 @@ fn parse_trace_u128_field(line: &str, field_name: &str) -> Option<u128> {
             .and_then(|value| value.parse().ok())
     })
 }
+
+#[cfg(unix)]
+#[test]
+fn trace_file_reports_buffered_write_errors() {
+    let temp = tempfile::tempdir().expect("temp dir");
+    assert_trace_flush_error(temp.path(), &["status"]);
+
+    fs::create_dir_all(temp.path().join("repo/.git")).unwrap();
+    assert_trace_flush_error(temp.path(), &[]);
+    assert_trace_flush_error(temp.path(), &["--dry-run", "status"]);
+    assert_trace_flush_error(temp.path(), &["status"]);
+}
+
+#[cfg(unix)]
+fn assert_trace_flush_error(root: &std::path::Path, args: &[&str]) {
+    let trace_file = root.join("trace.log");
+    // Allow opening the file, but fail writes with EFBIG instead of killing the process.
+    let output = Command::new("sh")
+        .args(["-c", r#"trap '' XFSZ && ulimit -f 0 && exec "$@""#, "sh"])
+        .arg(env!("CARGO_BIN_EXE_git-all"))
+        .args(args)
+        .current_dir(root)
+        .env("GIT_ALL_TRACE_FILE", &trace_file)
+        .output()
+        .expect("git-all should run");
+
+    assert!(trace_file.exists(), "the trace file should have opened");
+    fs::remove_file(trace_file).unwrap();
+    assert_eq!(output.status.code(), Some(1), "{args:?}: {output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("failed to flush trace output"), "{stderr}");
+}
