@@ -12,7 +12,7 @@ uninlined_format_args = "warn"
 
 [package]
 name = "git-all"
-version = "0.7.7"
+version = "0.7.8"
 edition = "2024"
 description = "parallel git across many repositories"
 
