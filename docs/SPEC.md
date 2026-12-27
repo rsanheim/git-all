@@ -5,12 +5,12 @@ Status: Draft
 
 ## Abstract
 
-`git-all` runs Git in one repository (Single-Repo) or across a set of repositories (Multi-Repo).
-In Single-Repo mode, `git-all` passes the original command-line arguments to Git unchanged.
-Git inherits the caller's standard input, standard output, and standard error directly.
-In Multi-Repo mode, `git-all` runs the command in parallel and reports one result line per
-repository. This specification defines how the working directory and command name determine
-which behavior applies.
+`git-all` handles `meta` itself. For other commands, the working directory determines the mode.
+
+* **Single-Repo mode** applies inside a Git repository. Git receives the original arguments
+  and inherits the caller's standard input, output, and error streams unchanged.
+* **Multi-Repo mode** applies outside a Git repository. `git-all` runs Git in parallel across
+  repositories below the working directory and reports one result line per repository.
 
 *Note: This project was renamed from `fit` to `git-all` in v0.2.0.*
 
@@ -26,21 +26,20 @@ capitals, as shown here.
 
 ### 1.0 Command and Mode Selection
 
-`git-all` MUST apply the following rules in order. The first matching rule determines the
-behavior for the entire invocation.
+`git-all` MUST apply the first matching rule in this list.
 
 1. If the command name is `meta`, `git-all` MUST handle the request itself in any working
    directory. Both `git-all meta` and `git-all meta help` MUST display help for `git-all`,
    including the versions of `git-all` and Git.
 2. If Git recognizes the current directory as part of a repository, `git-all` MUST use
-   single-repository mode (Section 1.1).
-3. Otherwise, `git-all` MUST use multi-repository mode (Section 1.2).
+   Single-Repo mode (Section 1.1).
+3. Otherwise, `git-all` MUST use Multi-Repo mode (Section 1.2).
 
 The command name is the initial subcommand following any global options and their values
 (Appendix A). A later argument named `meta`, as in `git-all log -- meta`, is an argument
 to the selected command.
 
-### 1.1 Single-Repository Mode
+### 1.1 Single-Repo Mode
 
 Repository detection MUST agree with `git rev-parse --git-dir` in the caller's environment,
 including subdirectories, linked worktrees, bare repositories, and an explicit `GIT_DIR`.
@@ -54,21 +53,23 @@ Git MUST inherit the caller's standard input, standard output, and standard erro
 Git's exit status and signal behavior MUST be the same as for a direct invocation of Git.
 Section 7.1.2 specifies the output requirements.
 
-### 1.2 Multi-Repository Mode
+### 1.2 Multi-Repo Mode
 
 `git-all` MUST discover repositories under the current directory (Section 2). Finding only
-one repository MUST NOT change the mode. For each repository where a command is attempted,
-`git-all` MUST write exactly one result line to standard output, whether it goes to a terminal,
-a pipe, or a file. Progress indicators and the failure summary are separate from these results.
+one repository MUST NOT change the mode.
 
-The command name selects the result for each repository.
+For each repository where it attempts a command, `git-all` MUST write exactly one result line
+to standard output. This applies to terminals, pipes, and files. Progress indicators and failure
+summaries do not count as result lines.
+
+The command name determines the result format.
 
 | Command name | Result |
 | --- | --- |
 | `status`, `pull`, `fetch` | A command-specific summary (Sections 4 and 7.1.1) |
-| Any other Git command, including a user-defined alias | A first-line result (Sections 5 and 7.1.3) |
+| Any other Git command, including a user-defined alias | The first non-empty line or a fallback (Sections 5 and 7.1.3) |
 
-Sections 2 through 6 apply only in multi-repository mode. A dry run displays the planned
+Sections 2 through 6 apply only in Multi-Repo mode. A dry run displays the planned
 commands instead of executing them (Section 6.1).
 
 ## 2. Repository Discovery
@@ -152,9 +153,8 @@ is an ordinary directory. Discovery stops at `app`, so it never reaches `app/lib
 1. If Git exits with a nonzero status or cannot be started in one repository, `git-all`
    MUST report a failure for that repository and continue processing the others.
 
-2. If Git cannot be started, the result MUST identify the execution error. For a nonzero
-   exit, Section 7.2.4 defines the message for summarized commands and Section 7.1.3
-   defines it for other commands.
+2. If Git cannot start, the result MUST identify the execution error. For nonzero exits,
+   see Section 7.1.1 for summarized commands and Section 7.1.3 for other Git commands.
 
 3. If any repositories failed, `git-all` SHOULD report the number of failures on standard
    error after the per-repository results.
@@ -183,7 +183,8 @@ and the column format in Section 7.1.1.
 
 ### 4.4 fetch Command
 
-1. Successful fetches with no new data MAY output an empty status or indicate up-to-date state.
+If a fetch succeeds with no new data, the message column MAY be empty or indicate that
+the repository is up to date.
 
 ## 5. Other Git Commands
 
@@ -286,13 +287,13 @@ Disabling multiplexing forces each subprocess to open its own connection, which 
 
 ### 7.1 Output by Mode
 
-In multi-repository mode, each result line MUST identify its repository. At depth 1,
-the directory name alone is sufficient. For a scan with `--scan-depth N` where `N` is
-greater than 1, or with `--scan-depth all`, the identifier MUST be the repository path
-relative to the discovery root. This rule applies to both command-specific summaries
-and first-line results.
+In Multi-Repo mode, each result line MUST identify its repository. At the default depth
+of 1, the directory name suffices. For greater depths or `--scan-depth all`, the identifier
+MUST be the path relative to the discovery root.
 
-#### 7.1.1 Multi-Repository Mode: Summarized Commands
+A **non-empty line** contains at least one non-whitespace character.
+
+#### 7.1.1 Multi-Repo Mode: Summarized Commands
 
 The summaries defined in Section 4 MUST use a three-column pipe-delimited format:
 
@@ -317,20 +318,20 @@ Column rules:
 4. The repo column MUST contain the repository identifier defined in Section 7.1.
 5. Detached HEAD state MUST be displayed as `HEAD (detached)` in the branch column.
 
-#### 7.1.2 Single-Repository Mode
+If Git exits with a nonzero status, the message column MUST contain the first non-empty
+line of standard error verbatim, or `unknown error` if there is none. `git-all` MAY prefix
+the message with an error indicator such as `ERROR:`.
+
+#### 7.1.2 Single-Repo Mode
 
 `git-all` MUST NOT capture, redirect, merge, or modify Git's standard output or standard
 error. It MUST NOT add repository labels, progress indicators, summaries, or line breaks.
 These requirements apply to every Git command, including `status`, `pull`, and `fetch`.
 
-#### 7.1.3 Multi-Repository Mode: Other Git Commands
+#### 7.1.3 Multi-Repo Mode: Other Git Commands
 
-Each result line MUST contain the repository identifier (Section 7.1) and the message
-selected below.
-
-The following table defines the message. A non-empty line contains at least one
-non-whitespace character. For successful commands, `git-all` MUST remove leading and
-trailing whitespace from the selected line.
+Each result line MUST contain the repository identifier and the message selected below.
+On success, `git-all` MUST trim leading and trailing whitespace from the selected line.
 
 | Git result | Output available | Required message |
 | --- | --- | --- |
@@ -361,7 +362,7 @@ In the parent directory, the same command produces one result per repository.
 
 ### 7.2 Status Output Format
 
-In multi-repository mode, each `status` result MUST use human-readable word format.
+In Multi-Repo mode, each `status` result MUST use human-readable word format.
 
 #### 7.2.1 Rules
 
@@ -415,21 +416,10 @@ Implementations SHOULD use this table as a conformance test suite.
 | `## main...origin/main [ahead 1]`\n` M file.txt` | `main` | `1 modified, 1 ahead` | Modified and ahead |
 | `## feat...origin/feat [ahead 2, behind 1]`\n` M a.txt`\n`?? b.txt` | `feat` | `1 modified, 1 untracked, 2 ahead, 1 behind` | Mixed changes + diverged |
 
-#### 7.2.4 Error Handling
-
-For a failed command in Section 4, `git-all` MUST select the message according to the
-following table. It MAY prefix the message with an error indicator such as `ERROR:`.
-The selected line MUST otherwise be preserved verbatim.
-
-| Condition | Expected output |
-|---|---|
-| Git command fails (non-zero exit) | First non-empty line of stderr (optionally prefixed) |
-| Git command fails with empty stderr | `unknown error` (optionally prefixed) |
-
 ## 8. Exit Codes
 
-In single-repository mode, Git determines the exit status (Section 1.1). The following
-rules apply to multi-repository mode.
+In Single-Repo mode, Git determines the exit status (Section 1.1). The following
+rules apply to Multi-Repo mode.
 
 1. Exit code 0 MUST indicate the git-all command itself succeeded.
 
@@ -439,8 +429,8 @@ rules apply to multi-repository mode.
 
 ## Appendix A: Grammar
 
-This grammar describes the `meta` command and multi-repository invocations. In
-single-repository mode, Git accepts or rejects the original arguments (Section 1.1).
+This grammar describes the `meta` command and Multi-Repo invocations. In
+Single-Repo mode, Git accepts or rejects the original arguments (Section 1.1).
 
 ```
 git-all [OPTIONS] <COMMAND> [ARGS...]
@@ -473,11 +463,10 @@ ARGS:
 
 ### v0.2.5 (2026-12-27)
 
-* Distinguished single-repository execution from multi-repository reporting.
-* Clarified that increasing discovery depth never permits crossing a repository boundary.
-* Defined command-specific summaries and first-line results, including Git aliases,
-  empty output, and failure messages.
-* Added examples comparing the same Git command in both modes.
+* Clarified that only Single-Repo mode preserves full Git output.
+* Replaced the v0.2.2 multiline output rule. Multi-Repo mode requires one result line per
+  repository for all Git commands, including aliases.
+* Clarified that discovery stops at repository boundaries at every scan depth.
 
 ### v0.2.4 (2026-08-12)
 
