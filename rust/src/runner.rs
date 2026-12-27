@@ -45,7 +45,6 @@ impl Semaphore {
     }
 }
 
-const MIN_REPO_NAME_WIDTH: usize = 4;
 const REPO_NAME_PADDING: usize = 5;
 const MAX_REPO_NAME_WIDTH_CAP: usize = 48;
 const TTY_TICK_INTERVAL: Duration = Duration::from_millis(250);
@@ -98,16 +97,9 @@ pub enum UrlScheme {
     Https,
 }
 
-fn compute_name_width(repos: &[PathBuf], display_root: &Path) -> usize {
-    let mut max_len = 0usize;
-    for repo in repos {
-        let name = repo_display_name(repo, display_root);
-        max_len = max_len.max(name.len());
-    }
-    max_len += REPO_NAME_PADDING;
-
-    let capped = max_len.min(MAX_REPO_NAME_WIDTH_CAP);
-    capped.max(MIN_REPO_NAME_WIDTH)
+fn compute_name_width(rows: &[RepoRow]) -> usize {
+    let longest = rows.iter().map(|row| row.repo.len()).max().unwrap_or(0);
+    (longest + REPO_NAME_PADDING).min(MAX_REPO_NAME_WIDTH_CAP)
 }
 
 /// Cross-cutting options that apply to every git invocation in a run.
@@ -161,7 +153,7 @@ impl ExecutionContext {
         self.max_connections
     }
 
-    pub fn display_root(&self) -> &std::path::Path {
+    pub fn display_root(&self) -> &Path {
         &self.display_root
     }
 
@@ -314,12 +306,12 @@ where
         return Ok(RunSummary::default());
     }
 
-    let name_width = compute_name_width(repos, ctx.display_root());
     let run_started_at = Instant::now();
     let mut rows: Vec<RepoRow> = repos
         .iter()
         .map(|repo| RepoRow::pending(repo_display_name(repo, ctx.display_root())))
         .collect();
+    let name_width = compute_name_width(&rows);
     let stdout = std::io::stdout();
     let is_tty = stdout.is_tty();
     // 0 means the terminal did not report a size; the printer falls back to a
@@ -532,19 +524,18 @@ mod tests {
     }
 
     #[test]
-    fn test_compute_name_width_caps_and_min() {
-        let root = PathBuf::from("/workspace");
-        let repos = vec![
-            root.join("a"),
-            root.join("short"),
-            root.join("this-is-a-very-long-repository-name-that-exceeds-cap"),
+    fn name_width_pads_the_longest_display_name_and_caps_it() {
+        let rows = [
+            RepoRow::pending("a".into()),
+            RepoRow::pending("nested/repo".into()),
+            RepoRow::pending("x".repeat(MAX_REPO_NAME_WIDTH_CAP)),
         ];
-        let width = compute_name_width(&repos, &root);
-        assert_eq!(width, MAX_REPO_NAME_WIDTH_CAP);
-
-        let tiny = vec![root.join("a")];
-        let tiny_width = compute_name_width(&tiny, &root);
-        assert_eq!(tiny_width, 1 + REPO_NAME_PADDING);
+        assert_eq!(compute_name_width(&rows[..1]), 1 + REPO_NAME_PADDING);
+        assert_eq!(
+            compute_name_width(&rows[..2]),
+            "nested/repo".len() + REPO_NAME_PADDING
+        );
+        assert_eq!(compute_name_width(&rows), MAX_REPO_NAME_WIDTH_CAP);
     }
 
     /// Test that large output (>64KB) doesn't cause pipe buffer deadlock.
